@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.ferry.ferry</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>Ferry</name>
+  <summary>Send files and notes between your devices</summary>
+  <description>
+    <p>
+      Ferry moves files and notes between any of your devices (phone and PC,
+      phone and phone, PC and PC) over the same Wi-Fi or a phone hotspot.
+      No internet, no accounts, no cloud.
+    </p>
+    <ul>
+      <li>Devices on the same network find each other automatically</li>
+      <li>Pair once by comparing a 6-digit code</li>
+      <li>Paired devices reconnect and resume transfers by themselves</li>
+      <li>Send files, folders or notes, or drag files onto the window</li>
+    </ul>
+  </description>
+  <developer id="io.github.devmonkrahul">
+    <name>devMonkRahul</name>
+  </developer>
+  <launchable type="desktop-id">app.ferry.ferry.desktop</launchable>
+  <provides>
+    <binary>ferry</binary>
+  </provides>
+  <url type="homepage">https://github.com/devMonkRahul/ferry</url>
+  <url type="bugtracker">https://github.com/devMonkRahul/ferry/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>FileTransfer</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

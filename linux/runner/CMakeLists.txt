@@ -23,4 +23,14 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
+# libflutter_linux_gtk.so exports its own _Unwind_* functions. If it comes
+# before libgcc_s.so.1 in the executable's NEEDED list, a C++ exception thrown
+# by a plugin (e.g. flutter_secure_storage when no keyring is running) unwinds
+# through the engine's unwinder, never reaches the plugin's catch block, and
+# the app aborts with "terminate called after throwing an instance of ...".
+# Linking libgcc_s first, before any object or library, makes those symbols
+# resolve to the system unwinder that libstdc++ expects.
+target_link_options(${BINARY_NAME} PRIVATE
+  "LINKER:--push-state,--no-as-needed,-lgcc_s,--pop-state")
+
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

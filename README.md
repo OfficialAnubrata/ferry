@@ -28,3 +28,14 @@ Per-platform prerequisites and permissions are in [docs/PLATFORM_PERMISSIONS.md]
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): discovery, framing, handshake, pairing, transfers, resume.
 
 To try two devices on one machine, run two instances. The second one picks a free TCP port automatically.
+
+## Linux packages
+
+```sh
+linux/packaging/build.sh     # release build in an Ubuntu 22.04 container (needs Docker)
+linux/packaging/package.sh   # AppImage, .deb, .rpm, .tar.gz and SHA256SUMS in dist/
+```
+
+Build in the container, not directly on your machine. A binary only runs on distros whose glibc is at least as new as the one it was built against, so a build from a rolling distro won't start on Ubuntu 22.04 or Debian 12. The container build needs glibc 2.34 or newer, which covers Ubuntu 22.04+, Debian 12+, Fedora 35+, RHEL/Alma/Rocky 9+, Mint 21+, Arch and openSUSE Tumbleweed. `package.sh` prints the minimum glibc and warns if a bundle needs more than 2.35.
+
+The packages use the system's GTK 3, libsecret and EGL. Avahi and a keyring are optional (see [docs/PLATFORM_PERMISSIONS.md](docs/PLATFORM_PERMISSIONS.md)).

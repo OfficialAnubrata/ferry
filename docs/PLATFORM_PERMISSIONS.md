@@ -80,7 +80,7 @@ Every OS permission, entitlement, firewall rule and native dependency Ferry need
   ```
 
   Ferry picks another TCP port if 48765 is taken, and advertises it.
-- [ ] Packaging (AppImage, Flatpak or .deb).
+- [x] Packaging: AppImage, .deb, .rpm and .tar.gz from `linux/packaging/` (see the README). The .deb was install- and launch-tested on a clean Ubuntu 22.04, with and without a keyring. Flatpak is not done yet.
 
 ## Ports
 
