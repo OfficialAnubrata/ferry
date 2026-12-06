@@ -225,6 +225,18 @@ jobs:
             - name: Build Windows
               run: flutter build windows --release
 
+            - name: Verify MSVC runtime is bundled
+              shell: pwsh
+              run: |
+                  $out = "build/windows/x64/runner/Release"
+                  $missing = @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") |
+                    Where-Object { -not (Test-Path (Join-Path $out $_)) }
+                  if ($missing) {
+                    Write-Error "Missing from ${out}: $($missing -join ', ')"
+                    exit 1
+                  }
+                  Get-ChildItem $out -Filter *.dll | Select-Object Name
+
             - name: Upload Windows application
               uses: actions/upload-artifact@v4
               with:
