@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Ferry
+GenericName=File Transfer
+Comment=Send files and notes between your devices over Wi-Fi or a hotspot
+Exec=ferry
+Icon=app.ferry.ferry
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=share;send;transfer;files;notes;wifi;hotspot;lan;
+StartupNotify=true
+StartupWMClass=app.ferry.ferry
