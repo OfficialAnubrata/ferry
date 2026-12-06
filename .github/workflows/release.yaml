@@ -37,6 +37,7 @@ jobs:
                     ninja-build \
                     pkg-config \
                     libgtk-3-dev \
+                    libsecret-1-dev \
                     liblzma-dev \
                     python3-pil \
                     curl
@@ -102,7 +103,7 @@ jobs:
                   Architecture: amd64
                   Maintainer: Flutter Developer
                   Description: $APP_DISPLAY_NAME
-                  Depends: libgtk-3-0, libstdc++6, liblzma5
+                  Depends: libgtk-3-0t64 | libgtk-3-0, libsecret-1-0, libstdc++6, liblzma5
                   EOF
 
                   dpkg-deb --build --root-owner-group \
