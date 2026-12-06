@@ -21,6 +21,17 @@ jobs:
             - name: Checkout repository
               uses: actions/checkout@v4
 
+            - name: Read app version
+              id: version
+              shell: bash
+              run: |
+                  VERSION=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | cut -d '+' -f 1 | tr -d "\"' \r")
+                  if [ -z "$VERSION" ]; then
+                    echo "Could not read the version from pubspec.yaml"
+                    exit 1
+                  fi
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
             - name: Setup Flutter
               uses: subosito/flutter-action@v2
               with:
@@ -63,7 +74,7 @@ jobs:
             - name: Upload Linux builds
               uses: actions/upload-artifact@v4
               with:
-                  name: linux-release
+                  name: ferry-${{ steps.version.outputs.version }}-linux
                   path: dist/*
                   if-no-files-found: error
                   retention-days: 14
@@ -79,6 +90,17 @@ jobs:
             - name: Checkout repository
               uses: actions/checkout@v4
 
+            - name: Read app version
+              id: version
+              shell: bash
+              run: |
+                  VERSION=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | cut -d '+' -f 1 | tr -d "\"' \r")
+                  if [ -z "$VERSION" ]; then
+                    echo "Could not read the version from pubspec.yaml"
+                    exit 1
+                  fi
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
             - name: Setup Flutter
               uses: subosito/flutter-action@v2
               with:
@@ -91,11 +113,19 @@ jobs:
             - name: Build APK
               run: flutter build apk --release
 
+            - name: Name the APK
+              env:
+                  VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  mkdir -p dist
+                  cp build/app/outputs/flutter-apk/app-release.apk "dist/ferry-$VERSION.apk"
+
             - name: Upload Android APK
               uses: actions/upload-artifact@v4
               with:
-                  name: android-release
-                  path: build/app/outputs/flutter-apk/app-release.apk
+                  name: ferry-${{ steps.version.outputs.version }}-android
+                  path: dist/ferry-*.apk
+                  if-no-files-found: error
                   retention-days: 14
 
     # ==========================================
@@ -108,6 +138,17 @@ jobs:
         steps:
             - name: Checkout repository
               uses: actions/checkout@v4
+
+            - name: Read app version
+              id: version
+              shell: bash
+              run: |
+                  VERSION=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | cut -d '+' -f 1 | tr -d "\"' \r")
+                  if [ -z "$VERSION" ]; then
+                    echo "Could not read the version from pubspec.yaml"
+                    exit 1
+                  fi
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
             - name: Setup Flutter
               uses: subosito/flutter-action@v2
@@ -136,6 +177,7 @@ jobs:
             - name: Upload Windows application
               uses: actions/upload-artifact@v4
               with:
-                  name: windows-release
+                  name: ferry-${{ steps.version.outputs.version }}-windows-x64
                   path: build/windows/x64/runner/Release/
+                  if-no-files-found: error
                   retention-days: 14
