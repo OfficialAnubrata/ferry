@@ -11,10 +11,10 @@ permissions:
 
 jobs:
     # ==========================================
-    # UBUNTU BUILD (.deb + AppImage)
+    # LINUX BUILD (.deb + AppImage)
     # ==========================================
-    ubuntu:
-        name: Build Ubuntu
+    linux:
+        name: Build Linux
         runs-on: ubuntu-latest
 
         steps:
@@ -63,7 +63,7 @@ jobs:
                   fi
 
                   BUNDLE="build/linux/x64/release/bundle"
-                  DIST="dist/ubuntu"
+                  DIST="dist/linux"
 
                   mkdir -p "$DIST"
 
@@ -165,11 +165,11 @@ jobs:
 
                   mv ./*.AppImage "$DIST/${APP_ID}-${VERSION}-x86_64.AppImage"
 
-            - name: Upload Ubuntu builds
+            - name: Upload Linux builds
               uses: actions/upload-artifact@v4
               with:
-                  name: ubuntu-release
-                  path: dist/ubuntu/*
+                  name: linux-release
+                  path: dist/linux/*
                   retention-days: 14
 
     # ==========================================
