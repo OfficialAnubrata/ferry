@@ -1,0 +1,225 @@
+name: Flutter Multi-Platform Release
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    # ==========================================
+    # UBUNTU BUILD (.deb + AppImage)
+    # ==========================================
+    ubuntu:
+        name: Build Ubuntu
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  cache: true
+
+            - name: Install Linux dependencies
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y \
+                    build-essential \
+                    clang \
+                    cmake \
+                    ninja-build \
+                    pkg-config \
+                    libgtk-3-dev \
+                    liblzma-dev \
+                    python3-pil \
+                    curl
+
+            - name: Install Flutter dependencies
+              run: flutter pub get
+
+            - name: Build Linux application
+              run: flutter build linux --release
+
+            - name: Package DEB and AppImage
+              env:
+                  APP_DISPLAY_NAME: "My Flutter App"
+              run: |
+                  set -e
+
+                  APP_ID=$(sed -n 's/^name: *//p' pubspec.yaml | head -n 1 | tr '-' '_')
+                  VERSION=$(sed -n 's/^version: *//p' pubspec.yaml | head -n 1 | cut -d '+' -f 1)
+
+                  if [ -z "$APP_ID" ] || [ -z "$VERSION" ]; then
+                    echo "Could not read app name or version from pubspec.yaml"
+                    exit 1
+                  fi
+
+                  BUNDLE="build/linux/x64/release/bundle"
+                  DIST="dist/ubuntu"
+
+                  mkdir -p "$DIST"
+
+                  # --------------------
+                  # Create DEB package
+                  # --------------------
+
+                  PKG="deb-package"
+                  mkdir -p "$PKG/opt/$APP_ID"
+                  mkdir -p "$PKG/usr/bin"
+                  mkdir -p "$PKG/usr/share/applications"
+                  mkdir -p "$PKG/DEBIAN"
+
+                  cp -a "$BUNDLE/." "$PKG/opt/$APP_ID/"
+
+                  cat > "$PKG/usr/bin/$APP_ID" <<EOF
+                  #!/bin/sh
+                  exec /opt/$APP_ID/$APP_ID "\$@"
+                  EOF
+
+                  chmod +x "$PKG/usr/bin/$APP_ID"
+
+                  cat > "$PKG/usr/share/applications/$APP_ID.desktop" <<EOF
+                  [Desktop Entry]
+                  Name=$APP_DISPLAY_NAME
+                  Exec=$APP_ID
+                  Type=Application
+                  Categories=Utility;
+                  Terminal=false
+                  EOF
+
+                  cat > "$PKG/DEBIAN/control" <<EOF
+                  Package: $APP_ID
+                  Version: $VERSION
+                  Section: utils
+                  Priority: optional
+                  Architecture: amd64
+                  Maintainer: Flutter Developer
+                  Description: $APP_DISPLAY_NAME
+                  Depends: libgtk-3-0, libstdc++6, liblzma5
+                  EOF
+
+                  dpkg-deb --build --root-owner-group \
+                    "$PKG" "$DIST/${APP_ID}_${VERSION}_amd64.deb"
+
+                  # --------------------
+                  # Create AppImage
+                  # --------------------
+
+                  APPDIR="AppDir"
+
+                  mkdir -p "$APPDIR/usr/bin"
+                  mkdir -p "$APPDIR/usr/share/applications"
+                  mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+
+                  cp -a "$BUNDLE/." "$APPDIR/usr/bin/"
+
+                  python3 - "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png" <<'PY'
+                  from PIL import Image, ImageDraw
+                  import sys
+
+                  img = Image.new("RGBA", (256, 256), "#202938")
+                  draw = ImageDraw.Draw(img)
+                  draw.rounded_rectangle((24, 24, 232, 232), radius=40, fill="#4F8EF7")
+                  draw.text((128, 128), "F", fill="white", anchor="mm")
+                  img.save(sys.argv[1])
+                  PY
+
+                  cat > "$APPDIR/usr/share/applications/$APP_ID.desktop" <<EOF
+                  [Desktop Entry]
+                  Name=$APP_DISPLAY_NAME
+                  Exec=$APP_ID
+                  Icon=$APP_ID
+                  Type=Application
+                  Categories=Utility;
+                  Terminal=false
+                  EOF
+
+                  chmod +x "$APPDIR/usr/bin/$APP_ID"
+
+                  curl -L \
+                    https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+                    -o linuxdeploy.AppImage
+
+                  chmod +x linuxdeploy.AppImage
+
+                  export APPIMAGE_EXTRACT_AND_RUN=1
+
+                  ./linuxdeploy.AppImage \
+                    --appdir "$APPDIR" \
+                    --executable "$APPDIR/usr/bin/$APP_ID" \
+                    --desktop-file "$APPDIR/usr/share/applications/$APP_ID.desktop" \
+                    --icon-file "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png" \
+                    --output appimage
+
+                  mv ./*.AppImage "$DIST/${APP_ID}-${VERSION}-x86_64.AppImage"
+
+            - name: Upload Ubuntu builds
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ubuntu-release
+                  path: dist/ubuntu/*
+                  retention-days: 14
+
+    # ==========================================
+    # ANDROID BUILD (APK)
+    # ==========================================
+    android:
+        name: Build Android
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  cache: true
+
+            - name: Install dependencies
+              run: flutter pub get
+
+            - name: Build APK
+              run: flutter build apk --release
+
+            - name: Upload Android APK
+              uses: actions/upload-artifact@v4
+              with:
+                  name: android-release
+                  path: build/app/outputs/flutter-apk/app-release.apk
+                  retention-days: 14
+
+    # ==========================================
+    # WINDOWS BUILD
+    # ==========================================
+    windows:
+        name: Build Windows
+        runs-on: windows-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  cache: true
+
+            - name: Install dependencies
+              run: flutter pub get
+
+            - name: Build Windows
+              run: flutter build windows --release
+
+            - name: Upload Windows application
+              uses: actions/upload-artifact@v4
+              with:
+                  name: windows-release
+                  path: build/windows/x64/runner/Release/
+                  retention-days: 14
