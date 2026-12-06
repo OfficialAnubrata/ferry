@@ -144,15 +144,19 @@ jobs:
 
                   chmod +x "$APPDIR/usr/bin/$APP_ID"
 
-                  curl -L \
-                    https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
-                    -o linuxdeploy.AppImage
+                  # Keep the tool out of the working directory, so the glob below
+                  # only matches the AppImage linuxdeploy builds.
+                  LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy-x86_64.AppImage"
 
-                  chmod +x linuxdeploy.AppImage
+                  curl -fL \
+                    https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+                    -o "$LINUXDEPLOY"
+
+                  chmod +x "$LINUXDEPLOY"
 
                   export APPIMAGE_EXTRACT_AND_RUN=1
 
-                  ./linuxdeploy.AppImage \
+                  "$LINUXDEPLOY" \
                     --appdir "$APPDIR" \
                     --executable "$APPDIR/usr/bin/$APP_ID" \
                     --desktop-file "$APPDIR/usr/share/applications/$APP_ID.desktop" \
