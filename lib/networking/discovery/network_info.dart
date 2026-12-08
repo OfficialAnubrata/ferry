@@ -39,6 +39,25 @@ class LocalNetwork {
   }
 }
 
+/// The /24 networks of [hosts] that are private and not one of [local], at
+/// most [max], in the order of [hosts]. These are networks behind another
+/// router (a phone on one router's Wi-Fi, a desktop on another's LAN) where a
+/// paired device was reached before; broadcast never gets there, so they are
+/// swept by unicast like a local network.
+List<LocalNetwork> rememberedNetworks(Iterable<InternetAddress> hosts, List<LocalNetwork> local, {int max = 4}) {
+  String prefix(InternetAddress a) => a.rawAddress.take(3).join('.');
+  final seen = {for (final n in local) prefix(n.address)};
+  final out = <LocalNetwork>[];
+  for (final h in hosts) {
+    if (out.length >= max) break;
+    if (h.type != InternetAddressType.IPv4) continue;
+    final net = LocalNetwork('remembered', h);
+    if (!net.isPrivate || !seen.add(prefix(h))) continue;
+    out.add(net);
+  }
+  return out;
+}
+
 Future<List<LocalNetwork>> localNetworks() async {
   try {
     final ifaces = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);

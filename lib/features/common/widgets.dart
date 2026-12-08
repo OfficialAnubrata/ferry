@@ -110,13 +110,20 @@ class CodeDigits extends StatelessWidget {
       );
 }
 
-void showToast(BuildContext context, String message, {bool error = false}) {
+void showToast(BuildContext context, String message, {bool error = false, SnackBarAction? action}) {
   final m = ScaffoldMessenger.maybeOf(context);
-  if (m == null) return;
+  if (m != null) showToastOn(m, message, error: error, action: action);
+}
+
+/// [showToast] for callers that captured the messenger before an `await`,
+/// when the widget that asked may be gone by the time the answer comes.
+void showToastOn(ScaffoldMessengerState m, String message, {bool error = false, SnackBarAction? action}) {
+  if (!m.mounted) return;
   m.hideCurrentSnackBar();
   m.showSnackBar(SnackBar(
     content: Text(message),
     backgroundColor: error ? const Color(0xFF7E2418) : null,
     duration: Duration(milliseconds: error ? 6000 : 2600),
+    action: action,
   ));
 }

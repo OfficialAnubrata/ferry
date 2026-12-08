@@ -124,6 +124,18 @@ void main() {
     expect(find.text('Your devices'), findsOneWidget);
     expect(find.text('Pixel 7'), findsOneWidget);
 
+    // Paired but not connected: a Connect button. Pixel 7 was never reached
+    // at any address here, so it offers to type one.
+    expect(find.widgetWithText(OutlinedButton, 'Connect'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Connect'));
+    await settle(tester);
+    expect(find.textContaining('Couldn’t reach Pixel 7'), findsOneWidget);
+    await tester.tap(find.text('Enter address'));
+    await settle(tester);
+    expect(find.text('Connect by address'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+
     await tester.tap(find.text('Pixel 7'));
     await settle(tester);
     expect(find.text('Lecture-recording.mp4'), findsOneWidget);

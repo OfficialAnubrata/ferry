@@ -55,7 +55,9 @@ abstract final class Beacon {
 ///  * unicast to the network's likely gateway (on a hotspot, that is the
 ///    phone or laptop sharing it),
 ///  * an occasional unicast sweep of the local /24 for networks that filter
-///    broadcast, and
+///    broadcast,
+///  * unicast to the addresses where paired devices were last reached, and a
+///    sweep of their /24, for devices behind another router, and
 ///  * unicast replies, so one-way reachability is enough for both sides.
 ///
 /// On iOS, broadcast needs Apple's multicast entitlement; there the sends
@@ -72,6 +74,14 @@ class BeaconDiscovery implements DiscoveryService {
   /// While hidden, beacons are answered only for these device ids.
   bool Function(String deviceId) answerWhileHidden = _nobody;
   static bool _nobody(String _) => false;
+
+  /// Addresses where paired devices were last reached, kept up to date by
+  /// the node. Broadcast and mDNS stop at routers, so when a paired device
+  /// sits on another router's network (say a desktop on 192.168.1.x and a
+  /// phone on 192.168.3.x under one parent router), these unicast beacons,
+  /// and the sweep of each address's /24 in case its address changed, are
+  /// how the two keep finding each other.
+  List<InternetAddress> rememberedHosts = const [];
 
   final int listenPort;
   final int targetPort;
@@ -180,7 +190,8 @@ class BeaconDiscovery implements DiscoveryService {
     final ad = _ad;
     if (ad == null || ad.hidden || _socket == null) return;
     final data = Beacon.encode(ad);
-    final targets = <InternetAddress>{...extraTargets};
+    // Unicast, so these work even where broadcast is not allowed (iOS).
+    final targets = <InternetAddress>{...extraTargets, ...rememberedHosts};
     if (enableBroadcast) {
       targets.add(InternetAddress('255.255.255.255'));
       for (final net in await localNetworks()) {
@@ -197,8 +208,15 @@ class BeaconDiscovery implements DiscoveryService {
   Future<void> _sweep() async {
     final ad = _ad;
     if (ad == null || ad.hidden || _socket == null || !enableSweep) return;
-    final nets = await localNetworks();
-    if (nets.length > 4) return;
+    final local = await localNetworks();
+    // Not on any LAN (say, only mobile data): remembered networks are not
+    // reachable from here.
+    if (!local.any((n) => n.isPrivate)) return;
+    final nets = [
+      // Many interfaces (VMs, containers): don't sweep them all.
+      if (local.length <= 4) ...local,
+      ...rememberedNetworks(rememberedHosts, local),
+    ];
     final data = Beacon.encode(ad);
     for (final net in nets) {
       for (final host in net.sweepTargets()) {

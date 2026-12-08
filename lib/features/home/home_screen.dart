@@ -13,6 +13,7 @@ import '../../platform/device_profile.dart';
 import '../common/format.dart';
 import '../common/widgets.dart';
 import '../conversation/conversation.dart';
+import 'connect.dart';
 
 /// Wide screens: v1's sidebar (devices, help) next to the conversation.
 /// Phones: the device list, and the conversation as its own screen.
@@ -238,7 +239,9 @@ class _PeerTile extends ConsumerWidget {
                 onPressed: () => node.pair(peer.deviceId),
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 34), padding: const EdgeInsets.symmetric(horizontal: 14)),
                 child: const Text('Pair'),
-              ),
+              )
+            else if (!peer.connected)
+              ConnectButton(peer: peer),
           ]),
         ),
       ),
@@ -272,6 +275,9 @@ class _Help extends ConsumerWidget {
             bullet('Windows may be blocking Ferry. In Windows Security › Firewall & network protection › Allow an app through firewall, '
                 'tick Ferry for Private and Public (hotspots are usually Public).'),
           bullet('Guest Wi-Fi and some phones keep devices apart. Try a phone hotspot, or USB tethering.'),
+          bullet('Behind different routers (say, a computer on one router’s cable and a phone on another’s Wi-Fi), '
+              'they can’t find each other the first time. Connect by address once and pair; after that they '
+              'reconnect by themselves.'),
           bullet('On iPhone, allow Local Network for Ferry in Settings › Privacy & Security.'),
           const SizedBox(height: 6),
           Align(
@@ -284,83 +290,6 @@ class _Help extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Fallback when discovery cannot work: type the other device's address.
-class ManualConnectDialog extends ConsumerStatefulWidget {
-  const ManualConnectDialog({super.key});
-  @override
-  ConsumerState<ManualConnectDialog> createState() => _ManualConnectDialogState();
-}
-
-class _ManualConnectDialogState extends ConsumerState<ManualConnectDialog> {
-  final _addr = TextEditingController();
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _addr.dispose();
-    super.dispose();
-  }
-
-  Future<void> _connect() async {
-    final node = ref.read(nodeProvider);
-    final text = _addr.text.trim();
-    final m = RegExp(r'^\[?([^\]]+?)\]?(?::(\d{1,5}))?$').firstMatch(text);
-    if (m == null) {
-      setState(() => _error = 'Enter an address like 192.168.43.1:$preferredTcpPort');
-      return;
-    }
-    final port = int.tryParse(m.group(2) ?? '') ?? preferredTcpPort;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final peer = await node.connectManual(m.group(1)!, port);
-      if (!mounted) return;
-      Navigator.pop(context);
-      context.go('/device/${peer.deviceId}');
-      if (!peer.trusted) node.pair(peer.deviceId);
-    } catch (e) {
-      setState(() => _error = 'Couldn’t connect. Check the address and that Ferry is open there.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.fc;
-    final node = ref.read(nodeProvider);
-    return AlertDialog(
-      title: const Text('Connect by address'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('On the other device, open Settings in Ferry to see its address.', style: TextStyle(color: c.ink2)),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _addr,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(hintText: '192.168.43.1:$preferredTcpPort', errorText: _error),
-          onSubmitted: (_) => _connect(),
-        ),
-        const SizedBox(height: 12),
-        FutureBuilder(
-          future: localNetworks(),
-          builder: (_, snap) => Text(
-            'This ${deviceWord(node.kind)}: ${(snap.data ?? const []).map((n) => '${n.address.address}:${node.port}').join(', ')}',
-            style: TextStyle(fontSize: 13, color: c.ink2),
-          ),
-        ),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting…' : 'Connect')),
-      ],
     );
   }
 }

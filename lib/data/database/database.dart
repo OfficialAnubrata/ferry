@@ -3,8 +3,14 @@ import 'package:drift/drift.dart';
 part 'database.g.dart';
 
 /// Peers this device has seen with an authenticated handshake. The identity
-/// key lives here (public), never a private key. IP addresses are not stored:
-/// they change, so they are kept only in memory by discovery.
+/// key lives here (public), never a private key.
+///
+/// Addresses of unpaired devices are never stored. A paired device keeps
+/// the last few addresses where a session with it came up ([addresses]),
+/// because discovery cannot reach every network: broadcast and mDNS stop at
+/// routers, so a phone on one router's Wi-Fi and a desktop on another
+/// router's LAN only find each other again through a remembered address.
+/// Forgetting the device erases them.
 @DataClassName('DeviceRow')
 class Devices extends Table {
   TextColumn get id => text()(); // derived from the public key
@@ -17,6 +23,7 @@ class Devices extends Table {
   IntColumn get firstSeen => integer()();
   IntColumn get lastSeen => integer().nullable()();
   IntColumn get pairedAt => integer().nullable()();
+  TextColumn get addresses => text().nullable()(); // paired only; JSON, see RememberedAddresses
 
   @override
   Set<Column> get primaryKey => {id};
@@ -128,7 +135,7 @@ class FerryDatabase extends _$FerryDatabase {
   FerryDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -140,7 +147,8 @@ class FerryDatabase extends _$FerryDatabase {
           await customStatement('CREATE INDEX IF NOT EXISTS idx_notes_device ON notes(device_id, created_at)');
         },
         onUpgrade: (m, from, to) async {
-          // Future schema changes go here, one step per version.
+          // One step per version.
+          if (from < 2) await m.addColumn(devices, devices.addresses);
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

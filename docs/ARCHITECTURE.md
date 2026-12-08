@@ -89,6 +89,8 @@ discovery ──▶ │ NearbyRegistry ─▶ auto-connect    │
    - Failures back off: 2, 4, 8, 15, then 30 s. A session we dialed that the peer drops within 10 s also counts as a failure, so a peer that refuses us is not redialed in a tight loop.
    - The backoff resets when a session that lasted 10 s or more drops, and when the device shows up at a new endpoint (it came back, or moved).
    - The device with the larger id waits 4 s first, so usually only one side dials.
+   - Broadcast and mDNS stop at routers. So a paired device also gets dialed, with the same backoff, at the last 4 addresses where a session with it came up (`devices.addresses`), even when discovery cannot see it. For example, a desktop on one router's LAN (`192.168.1.x`) and a phone on another router's Wi-Fi (`192.168.3.x`), both under one parent router. These background dials do not show as "Connecting…". Beacons also go to those addresses, and their `/24` is swept, so the device shows as nearby and is found again if its address changed. The first time, such devices need **Connect by address** once.
+   - A **Connect** button on a paired device that is not connected dials it at once, ignoring the backoff. If that fails, it offers **Connect by address**, filled in with where the device was last reached.
    - A new session replaces an older one with the same device: the older one must be dead, since the peer would not have dialed otherwise. Only two sessions that came up within 5 s of each other are a simultaneous dial; then the one dialed by the smaller id survives.
    - Keepalive: ping every 5 s; a session silent for 20 s is closed. So a peer that vanished without closing is noticed quickly even when it does not come back.
 3. When a session becomes paired, the send queue for that device restarts and pending notes are flushed.
@@ -96,7 +98,7 @@ discovery ──▶ │ NearbyRegistry ─▶ auto-connect    │
    - Waiting operations fail fast.
    - The receiver checkpoints its partial files and keeps their hash state in memory, so a short blip does not mean re-hashing gigabytes.
    - The next session resumes from the receiver's offset.
-5. On Android, a network callback, and on every platform a return to the foreground, triggers an immediate new round of discovery.
+5. On Android, a network callback, and on every platform a return to the foreground, triggers an immediate new round of discovery and clears every backoff.
 
 ### Transfer engine
 
@@ -125,7 +127,7 @@ discovery ──▶ │ NearbyRegistry ─▶ auto-connect    │
   - `devices`, `transfers`, `transfer_files`: the schema from the spec, plus `position`, `relative_dir`, `source_path`, `source_modified`, `error` and `created_at`.
   - `notes`, `settings`.
   - Foreign keys are on, indexes are on `transfers(created_at)` and `transfer_files(transfer_id)`, and sizes and offsets are 64-bit.
-- **IP addresses are never stored.**
+- **IP addresses are stored only for paired devices:** the last 4 addresses where a session with each came up (`devices.addresses`, added in schema version 2). Without them, devices on networks that discovery cannot cross would never reconnect. Forgetting or unpairing a device erases its addresses.
 - **Secure storage** holds the Ed25519 seed and the TLS certificate and key. Where Linux has no Secret Service (headless systems, minimal window managers), the keys go to an owner-only file instead, and Settings shows a warning.
 
 ## Dependencies

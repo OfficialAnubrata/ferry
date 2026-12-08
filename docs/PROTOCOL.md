@@ -28,7 +28,8 @@ Discovery is best-effort. Being seen does not mean being reachable: a connection
   - each local network's `/24` broadcast address (plus `.15` on iPhone hotspots, which are `172.20.10.0/28`)
   - the likely hotspot host (`.1` of each local network)
   - the default gateways from the OS routing table (desktop only)
-- Every 20 s, a unicast sweep of the local `/24` covers networks that filter broadcast.
+  - the addresses where paired devices were last reached (unicast, so this also works where broadcast is not allowed)
+- Every 20 s, a unicast sweep of the local `/24` covers networks that filter broadcast. It also covers the `/24` of each remembered address that is private and not a local network (at most 4), so a paired device behind another router is found again even if its address changed.
 - Advertised data is never sensitive: an opaque id, the name the user chose, the device kind, and the TCP port.
 - With **Visible to nearby devices** off, a device sends no beacons and no mDNS. It still answers beacons from devices it is paired with, so they can find it again after a restart. (The id in a beacon is not authenticated, so a stranger who copies a paired device's id learns the hidden device's name and port. It still cannot connect without pairing.)
 

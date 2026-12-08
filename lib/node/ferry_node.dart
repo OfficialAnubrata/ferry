@@ -138,6 +138,15 @@ class FerryNode {
   final _sessions = <String, PeerSession>{};
   final _pending = <PeerSession>{}; // untrusted or handshaking sessions
   final _dialing = <String, Future<PeerSession?>>{};
+
+  /// Background dials to a paired device that discovery can't see, at the
+  /// addresses where it was last reached. Usually the device is simply not
+  /// around, so the UI doesn't show these as "Connecting…".
+  final _quietDials = <String>{};
+
+  /// Paired device id -> where it was last reached, most recent first
+  /// (mirrors `devices.addresses`).
+  var _remembered = <String, List<Endpoint>>{};
   final _backoff = <String, _Backoff>{};
   final _firstSeen = <String, DateTime>{};
   final _pairing = <String, _PairState>{};
@@ -232,6 +241,11 @@ class FerryNode {
     _subs.add(db.watchDevices().listen((rows) {
       _deviceRows = rows;
       _trustedIds = {for (final r in rows) if (r.isTrusted) r.id};
+      _remembered = {
+        for (final r in rows)
+          if (r.isTrusted && r.addresses != null) r.id: RememberedAddresses.decode(r.addresses),
+      };
+      _shareRememberedHosts();
       _publishPeers();
     }));
     _subs.add(nearby.changes.listen((_) => _publishPeers()));
@@ -305,7 +319,7 @@ class FerryNode {
         trusted: r.isTrusted,
         connected: connected,
         nearby: n != null || connected,
-        connecting: _dialing.containsKey(r.id),
+        connecting: _dialing.containsKey(r.id) && !_quietDials.contains(r.id),
         lastSeen: r.lastSeen,
         fingerprint: r.fingerprint,
       );
@@ -379,31 +393,56 @@ class FerryNode {
     );
   }
 
-  /// Connects to a device we can see (or returns the live session).
+  /// Connects to a device we can see or, if it is paired, one we reached
+  /// before (or returns the live session).
   Future<PeerSession?> ensureSession(String deviceId, {bool force = true}) async {
     final live = sessionFor(deviceId);
     if (live != null) return live;
     final inFlight = _dialing[deviceId];
-    if (inFlight != null) return inFlight;
+    if (inFlight != null) {
+      // Someone is waiting on this dial now, so show it.
+      if (force && _quietDials.remove(deviceId)) _publishPeers();
+      return inFlight;
+    }
     final n = nearby[deviceId];
-    if (n == null || n.endpoints.isEmpty) return null;
+    final endpoints = _endpointsOf(deviceId, n);
+    if (endpoints.isEmpty) return null;
     if (!force) {
       final b = _backoff[deviceId];
       if (b != null && DateTime.now().isBefore(b.next)) return null;
     }
-    final f = _dial(n);
+    if (!force && n == null) _quietDials.add(deviceId);
+    final f = _dial(deviceId, n?.name ?? _nameOf(deviceId), endpoints);
     _dialing[deviceId] = f;
     _publishPeers();
     try {
       return await f;
     } finally {
       _dialing.remove(deviceId);
+      _quietDials.remove(deviceId);
       _publishPeers();
     }
   }
 
-  Future<PeerSession?> _dial(NearbyDevice n) async {
-    for (final e in n.bestEndpoints.take(4)) {
+  /// Where to dial a device: where discovery sees it now (freshest first),
+  /// then, for a paired device, where a session with it last came up.
+  List<Endpoint> _endpointsOf(String deviceId, NearbyDevice? n) {
+    final seen = <String>{};
+    return [
+      for (final e in [...?n?.bestEndpoints.take(4), ...?_remembered[deviceId]])
+        if (seen.add('${e.address.address} ${e.port}')) e,
+    ];
+  }
+
+  String _nameOf(String deviceId) {
+    for (final r in _deviceRows) {
+      if (r.id == deviceId) return r.name;
+    }
+    return deviceId;
+  }
+
+  Future<PeerSession?> _dial(String deviceId, String name, List<Endpoint> endpoints) async {
+    for (final e in endpoints) {
       try {
         final s = await PeerSession.connect(
           address: e.address,
@@ -411,20 +450,78 @@ class FerryNode {
           me: identity,
           profile: profile,
           isTrusted: _isTrusted,
-          expectedDeviceId: n.deviceId,
+          expectedDeviceId: deviceId,
           timeout: const Duration(seconds: 4),
         );
         // Backoff is reset once the session proves healthy (see _onClosed),
         // so a peer that accepts and immediately drops us is not redialed in
         // a tight loop.
         await _register(s);
-        return sessionFor(n.deviceId) ?? s;
+        return sessionFor(deviceId) ?? s;
       } catch (err) {
-        _log.fine('Dial ${n.name} at ${e.address.address}:${e.port} failed: $err');
+        _log.fine('Dial $name at ${e.address.address}:${e.port} failed: $err');
       }
     }
-    (_backoff[n.deviceId] ??= _Backoff()).fail();
+    (_backoff[deviceId] ??= _Backoff()).fail();
     return null;
+  }
+
+  /// The "Connect" button on a paired device: dials it right away, ignoring
+  /// any backoff, wherever discovery sees it or it was last reached. True
+  /// once a session is up.
+  Future<bool> connectNow(String deviceId) async {
+    _backoff.remove(deviceId);
+    final s = await ensureSession(deviceId);
+    return s != null && !s.isClosed;
+  }
+
+  /// Where a paired device was last reached, as "address:port", to prefill
+  /// "Connect by address" when it can't be reached there any more.
+  String? lastAddressOf(String deviceId) {
+    final e = _remembered[deviceId]?.firstOrNull ?? nearby[deviceId]?.bestEndpoints.firstOrNull;
+    if (e == null) return null;
+    final a = e.address.type == InternetAddressType.IPv6 ? '[${e.address.address}]' : e.address.address;
+    return '$a:${e.port}';
+  }
+
+  /// Remembers where a session with a paired device came up, so the two find
+  /// each other again where discovery can't reach (another router's network)
+  /// and after either one restarts. Only the last few addresses are kept.
+  Future<void> _rememberAddress(PeerSession s) async {
+    if (!s.trusted) return;
+    // Inbound: the peer's address and the listening port from its hello.
+    final port = s.isServer ? s.peer.port : s.remotePort;
+    if (port == null || s.remoteAddress.isLinkLocal) return;
+    final id = s.peer.deviceId;
+    final e = (address: s.remoteAddress, port: port);
+    final before = _remembered[id] ?? const <Endpoint>[];
+    if (before.isNotEmpty && before.first.address.address == e.address.address && before.first.port == port) return;
+    final after = RememberedAddresses.remember(before, e);
+    _remembered = {..._remembered, id: after};
+    _shareRememberedHosts();
+    await db
+        .updateDevice(id, DevicesCompanion(addresses: Value(RememberedAddresses.encode(after))))
+        .catchError((Object err) => _log.warning('Could not save the address of ${s.peer.name}: $err'));
+  }
+
+  /// Forgets where an unpaired device was reached.
+  void _dropAddresses(String deviceId) {
+    if (_remembered.containsKey(deviceId)) {
+      _remembered = {..._remembered}..remove(deviceId);
+      _shareRememberedHosts();
+    }
+  }
+
+  void _shareRememberedHosts() {
+    final seen = <String>{};
+    final hosts = [
+      for (final list in _remembered.values)
+        for (final e in list)
+          if (seen.add(e.address.address)) e.address,
+    ].take(16).toList();
+    for (final d in discoveries) {
+      if (d is BeaconDiscovery) d.rememberedHosts = hosts;
+    }
   }
 
   /// Manual fallback for networks where discovery cannot work (VLANs, client
@@ -468,7 +565,8 @@ class FerryNode {
     nearby.tick();
     final now = DateTime.now();
     final visible = nearby.all;
-    _firstSeen.removeWhere((id, _) => !visible.any((n) => n.deviceId == id));
+    final visibleIds = {for (final n in visible) n.deviceId};
+    _firstSeen.removeWhere((id, _) => !visibleIds.contains(id));
     for (final n in visible) {
       final first = _firstSeen.putIfAbsent(n.deviceId, () => now);
       if (!_trustedIds.contains(n.deviceId)) continue;
@@ -477,6 +575,13 @@ class FerryNode {
       // the other usually wins and no duplicate connection is made.
       if (identity.deviceId.compareTo(n.deviceId) > 0 && now.difference(first) < const Duration(seconds: 4)) continue;
       ensureSession(n.deviceId, force: false).ignore();
+    }
+    // Paired devices that discovery can't see: broadcast and mDNS don't
+    // cross routers, so try where each was last reached (with backoff).
+    for (final id in _remembered.keys.toList()) {
+      if (visibleIds.contains(id) || !_trustedIds.contains(id)) continue;
+      if (sessionFor(id) != null || _dialing.containsKey(id)) continue;
+      ensureSession(id, force: false).ignore();
     }
   }
 
@@ -504,7 +609,8 @@ class FerryNode {
     // Trust must be mutual. If the peer forgot us, forget it too, so the UI
     // offers to pair again instead of failing silently.
     if (s.weTrust && !s.theyTrust) {
-      await db.updateDevice(id, const DevicesCompanion(isTrusted: Value(false)));
+      await db.updateDevice(id, const DevicesCompanion(isTrusted: Value(false), addresses: Value(null)));
+      _dropAddresses(id);
       s.weTrust = false;
       _emit(ToastEvent('${s.peer.name} no longer recognizes this device. Pair again to send files.'));
     }
@@ -562,6 +668,7 @@ class FerryNode {
     _pending.remove(s);
     transfers.onSessionReady(s);
     await _flushNotes(s);
+    await _rememberAddress(s);
   }
 
   Future<void> _onClosed(PeerSession s) async {
@@ -786,8 +893,10 @@ class FerryNode {
 
   /// Stops trusting a device and tells it so. History stays.
   Future<void> forget(String deviceId) async {
-    await db.updateDevice(deviceId, const DevicesCompanion(isTrusted: Value(false), pairedAt: Value(null)));
+    await db.updateDevice(
+        deviceId, const DevicesCompanion(isTrusted: Value(false), pairedAt: Value(null), addresses: Value(null)));
     _trustedIds = {..._trustedIds}..remove(deviceId);
+    _dropAddresses(deviceId);
     for (final t in await db.unfinishedOutgoing(deviceId)) {
       for (final f in await db.filesOf(t.id)) {
         await transfers.cancel(f.id);
@@ -802,8 +911,10 @@ class FerryNode {
   }
 
   Future<void> _onUnpair(PeerSession s) async {
-    await db.updateDevice(s.peer.deviceId, const DevicesCompanion(isTrusted: Value(false), pairedAt: Value(null)));
+    await db.updateDevice(
+        s.peer.deviceId, const DevicesCompanion(isTrusted: Value(false), pairedAt: Value(null), addresses: Value(null)));
     _trustedIds = {..._trustedIds}..remove(s.peer.deviceId);
+    _dropAddresses(s.peer.deviceId);
     s.weTrust = false;
     s.theyTrust = false;
     _emit(ToastEvent('${s.peer.name} removed this device. Pair again to send files.'));
@@ -918,8 +1029,12 @@ class FerryNode {
     await db.updateDevice(s.peer.deviceId, DevicesCompanion(name: Value(s.peer.name), kind: Value(s.peer.kind)));
   }
 
-  /// Re-checks the network now (e.g. after the OS reports a Wi-Fi change).
+  /// Re-checks the network now (e.g. after the OS reports a Wi-Fi change, or
+  /// the app comes back to the front). Earlier failures say nothing about
+  /// the new network, so every device is retried at once.
   void networkChanged() {
+    if (_stopped) return;
+    _backoff.clear();
     for (final d in discoveries) {
       d.startAdvertising(_advertisement).ignore();
     }

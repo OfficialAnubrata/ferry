@@ -21,6 +21,32 @@ void main() {
         firstSeen: 1,
       ));
 
+  test('upgrading from schema 1 keeps paired devices and adds remembered addresses', () async {
+    final old = FerryDatabase(NativeDatabase.memory(setup: (raw) {
+      // The devices table as version 1 created it.
+      raw.execute('CREATE TABLE devices (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, '
+          'platform TEXT NOT NULL, public_key TEXT NOT NULL, fingerprint TEXT NOT NULL, '
+          'is_trusted INTEGER NOT NULL DEFAULT 0 CHECK (is_trusted IN (0, 1)), first_seen INTEGER NOT NULL, '
+          'last_seen INTEGER NULL, paired_at INTEGER NULL)');
+      raw.execute("INSERT INTO devices (id, name, kind, platform, public_key, fingerprint, is_trusted, first_seen) "
+          "VALUES ('d1', 'Pixel', 'phone', 'android', 'AAAA', 'ff', 1, 1)");
+      raw.execute('PRAGMA user_version = 1');
+    }));
+    addTearDown(old.close);
+    final row = (await old.device('d1'))!;
+    expect(row.isTrusted, isTrue);
+    expect(row.addresses, isNull);
+    await old.updateDevice('d1', const DevicesCompanion(addresses: Value('[{"a":"192.168.3.100","p":48765}]')));
+    expect((await old.device('d1'))!.addresses, contains('192.168.3.100'));
+  });
+
+  test('an upsert from a new session keeps the remembered addresses', () async {
+    await device('d1');
+    await db.updateDevice('d1', const DevicesCompanion(addresses: Value('[]')));
+    await device('d1');
+    expect((await db.device('d1'))!.addresses, '[]');
+  });
+
   test('schema has the indexes and enforces foreign keys', () async {
     final idx = await db.customSelect("SELECT name FROM sqlite_master WHERE type = 'index'").get();
     expect(idx.map((r) => r.read<String>('name')), containsAll(['idx_transfers_created', 'idx_transfer_files_transfer']));

@@ -116,6 +116,17 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _addressesMeta = const VerificationMeta(
+    'addresses',
+  );
+  @override
+  late final GeneratedColumn<String> addresses = GeneratedColumn<String>(
+    'addresses',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -128,6 +139,7 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
     firstSeen,
     lastSeen,
     pairedAt,
+    addresses,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -215,6 +227,12 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
         pairedAt.isAcceptableOrUnknown(data['paired_at']!, _pairedAtMeta),
       );
     }
+    if (data.containsKey('addresses')) {
+      context.handle(
+        _addressesMeta,
+        addresses.isAcceptableOrUnknown(data['addresses']!, _addressesMeta),
+      );
+    }
     return context;
   }
 
@@ -264,6 +282,10 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
         DriftSqlType.int,
         data['${effectivePrefix}paired_at'],
       ),
+      addresses: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}addresses'],
+      ),
     );
   }
 
@@ -284,6 +306,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
   final int firstSeen;
   final int? lastSeen;
   final int? pairedAt;
+  final String? addresses;
   const DeviceRow({
     required this.id,
     required this.name,
@@ -295,6 +318,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     required this.firstSeen,
     this.lastSeen,
     this.pairedAt,
+    this.addresses,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -312,6 +336,9 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     }
     if (!nullToAbsent || pairedAt != null) {
       map['paired_at'] = Variable<int>(pairedAt);
+    }
+    if (!nullToAbsent || addresses != null) {
+      map['addresses'] = Variable<String>(addresses);
     }
     return map;
   }
@@ -332,6 +359,9 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       pairedAt: pairedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(pairedAt),
+      addresses: addresses == null && nullToAbsent
+          ? const Value.absent()
+          : Value(addresses),
     );
   }
 
@@ -351,6 +381,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       firstSeen: serializer.fromJson<int>(json['firstSeen']),
       lastSeen: serializer.fromJson<int?>(json['lastSeen']),
       pairedAt: serializer.fromJson<int?>(json['pairedAt']),
+      addresses: serializer.fromJson<String?>(json['addresses']),
     );
   }
   @override
@@ -367,6 +398,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       'firstSeen': serializer.toJson<int>(firstSeen),
       'lastSeen': serializer.toJson<int?>(lastSeen),
       'pairedAt': serializer.toJson<int?>(pairedAt),
+      'addresses': serializer.toJson<String?>(addresses),
     };
   }
 
@@ -381,6 +413,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     int? firstSeen,
     Value<int?> lastSeen = const Value.absent(),
     Value<int?> pairedAt = const Value.absent(),
+    Value<String?> addresses = const Value.absent(),
   }) => DeviceRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -392,6 +425,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     firstSeen: firstSeen ?? this.firstSeen,
     lastSeen: lastSeen.present ? lastSeen.value : this.lastSeen,
     pairedAt: pairedAt.present ? pairedAt.value : this.pairedAt,
+    addresses: addresses.present ? addresses.value : this.addresses,
   );
   DeviceRow copyWithCompanion(DevicesCompanion data) {
     return DeviceRow(
@@ -407,6 +441,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       firstSeen: data.firstSeen.present ? data.firstSeen.value : this.firstSeen,
       lastSeen: data.lastSeen.present ? data.lastSeen.value : this.lastSeen,
       pairedAt: data.pairedAt.present ? data.pairedAt.value : this.pairedAt,
+      addresses: data.addresses.present ? data.addresses.value : this.addresses,
     );
   }
 
@@ -422,7 +457,8 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
           ..write('isTrusted: $isTrusted, ')
           ..write('firstSeen: $firstSeen, ')
           ..write('lastSeen: $lastSeen, ')
-          ..write('pairedAt: $pairedAt')
+          ..write('pairedAt: $pairedAt, ')
+          ..write('addresses: $addresses')
           ..write(')'))
         .toString();
   }
@@ -439,6 +475,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     firstSeen,
     lastSeen,
     pairedAt,
+    addresses,
   );
   @override
   bool operator ==(Object other) =>
@@ -453,7 +490,8 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
           other.isTrusted == this.isTrusted &&
           other.firstSeen == this.firstSeen &&
           other.lastSeen == this.lastSeen &&
-          other.pairedAt == this.pairedAt);
+          other.pairedAt == this.pairedAt &&
+          other.addresses == this.addresses);
 }
 
 class DevicesCompanion extends UpdateCompanion<DeviceRow> {
@@ -467,6 +505,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
   final Value<int> firstSeen;
   final Value<int?> lastSeen;
   final Value<int?> pairedAt;
+  final Value<String?> addresses;
   final Value<int> rowid;
   const DevicesCompanion({
     this.id = const Value.absent(),
@@ -479,6 +518,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     this.firstSeen = const Value.absent(),
     this.lastSeen = const Value.absent(),
     this.pairedAt = const Value.absent(),
+    this.addresses = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   DevicesCompanion.insert({
@@ -492,6 +532,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     required int firstSeen,
     this.lastSeen = const Value.absent(),
     this.pairedAt = const Value.absent(),
+    this.addresses = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -511,6 +552,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     Expression<int>? firstSeen,
     Expression<int>? lastSeen,
     Expression<int>? pairedAt,
+    Expression<String>? addresses,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -524,6 +566,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
       if (firstSeen != null) 'first_seen': firstSeen,
       if (lastSeen != null) 'last_seen': lastSeen,
       if (pairedAt != null) 'paired_at': pairedAt,
+      if (addresses != null) 'addresses': addresses,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -539,6 +582,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     Value<int>? firstSeen,
     Value<int?>? lastSeen,
     Value<int?>? pairedAt,
+    Value<String?>? addresses,
     Value<int>? rowid,
   }) {
     return DevicesCompanion(
@@ -552,6 +596,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
       firstSeen: firstSeen ?? this.firstSeen,
       lastSeen: lastSeen ?? this.lastSeen,
       pairedAt: pairedAt ?? this.pairedAt,
+      addresses: addresses ?? this.addresses,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -589,6 +634,9 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     if (pairedAt.present) {
       map['paired_at'] = Variable<int>(pairedAt.value);
     }
+    if (addresses.present) {
+      map['addresses'] = Variable<String>(addresses.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -608,6 +656,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
           ..write('firstSeen: $firstSeen, ')
           ..write('lastSeen: $lastSeen, ')
           ..write('pairedAt: $pairedAt, ')
+          ..write('addresses: $addresses, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2853,6 +2902,7 @@ typedef $$DevicesTableCreateCompanionBuilder = DevicesCompanion Function({
   required int firstSeen,
   Value<int?> lastSeen,
   Value<int?> pairedAt,
+  Value<String?> addresses,
   Value<int> rowid,
 });
 typedef $$DevicesTableUpdateCompanionBuilder = DevicesCompanion Function({
@@ -2866,6 +2916,7 @@ typedef $$DevicesTableUpdateCompanionBuilder = DevicesCompanion Function({
   Value<int> firstSeen,
   Value<int?> lastSeen,
   Value<int?> pairedAt,
+  Value<String?> addresses,
   Value<int> rowid,
 });
 
@@ -2967,6 +3018,11 @@ class $$DevicesTableFilterComposer
 
   ColumnFilters<int> get pairedAt => $composableBuilder(
     column: $table.pairedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get addresses => $composableBuilder(
+    column: $table.addresses,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3079,6 +3135,11 @@ class $$DevicesTableOrderingComposer
     column: $table.pairedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get addresses => $composableBuilder(
+    column: $table.addresses,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$DevicesTableAnnotationComposer
@@ -3121,6 +3182,9 @@ class $$DevicesTableAnnotationComposer
 
   GeneratedColumn<int> get pairedAt =>
       $composableBuilder(column: $table.pairedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get addresses =>
+      $composableBuilder(column: $table.addresses, builder: (column) => column);
 
   Expression<T> transfersRefs<T extends Object>(
     Expression<T> Function($$TransfersTableAnnotationComposer a) f,
@@ -3211,6 +3275,7 @@ class $$DevicesTableTableManager
                 Value<int> firstSeen = const Value.absent(),
                 Value<int?> lastSeen = const Value.absent(),
                 Value<int?> pairedAt = const Value.absent(),
+                Value<String?> addresses = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => DevicesCompanion(
                 id: id,
@@ -3223,6 +3288,7 @@ class $$DevicesTableTableManager
                 firstSeen: firstSeen,
                 lastSeen: lastSeen,
                 pairedAt: pairedAt,
+                addresses: addresses,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3237,6 +3303,7 @@ class $$DevicesTableTableManager
                 required int firstSeen,
                 Value<int?> lastSeen = const Value.absent(),
                 Value<int?> pairedAt = const Value.absent(),
+                Value<String?> addresses = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => DevicesCompanion.insert(
                 id: id,
@@ -3249,6 +3316,7 @@ class $$DevicesTableTableManager
                 firstSeen: firstSeen,
                 lastSeen: lastSeen,
                 pairedAt: pairedAt,
+                addresses: addresses,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

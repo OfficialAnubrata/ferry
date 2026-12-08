@@ -13,6 +13,7 @@ import '../../platform/device_profile.dart';
 import '../../platform/storage.dart';
 import '../common/format.dart';
 import '../common/widgets.dart';
+import '../home/connect.dart';
 import 'lane.dart';
 import 'slip.dart';
 
@@ -364,7 +365,7 @@ class _SendFilesFace extends StatelessWidget {
   }
 }
 
-/// Per-device actions: pair again, forget.
+/// Per-device actions: connect now, pair again, forget.
 class _DeviceMenu extends ConsumerWidget {
   const _DeviceMenu({required this.peer});
   final PeerView peer;
@@ -374,6 +375,7 @@ class _DeviceMenu extends ConsumerWidget {
     return PopupMenuButton<String>(
       tooltip: 'Device options',
       onSelected: (v) async {
+        if (v == 'connect') connectToPeer(context, node, peer).ignore();
         if (v == 'pair') node.pair(peer.deviceId);
         if (v == 'forget') {
           final ok = await confirmForget(context, peer.name);
@@ -385,6 +387,8 @@ class _DeviceMenu extends ConsumerWidget {
       },
       itemBuilder: (_) => [
         if (!peer.trusted) const PopupMenuItem(value: 'pair', child: Text('Pair')),
+        if (peer.trusted && !peer.connected)
+          PopupMenuItem(value: 'connect', enabled: !peer.connecting, child: const Text('Connect now')),
         if (peer.trusted) const PopupMenuItem(value: 'forget', child: Text('Forget this device')),
       ],
     );
