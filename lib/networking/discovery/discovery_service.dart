@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 /// What a device advertises. Only non-sensitive data: an opaque id derived
@@ -56,6 +57,41 @@ abstract interface class DiscoveryService {
 
 /// One way to reach a device: an address and the TCP port it advertised there.
 typedef Endpoint = ({InternetAddress address, int port});
+
+/// Where a paired device was last reached, as stored in `devices.addresses`:
+/// JSON `[{"a": "192.168.3.100", "p": 48765}, …]`, most recent first.
+abstract final class RememberedAddresses {
+  static const max = 4;
+
+  /// Tolerates anything: a damaged value only means nothing is remembered.
+  static List<Endpoint> decode(String? json) {
+    if (json == null || json.isEmpty) return const [];
+    try {
+      final list = jsonDecode(json);
+      if (list is! List) return const [];
+      final out = <Endpoint>[];
+      for (final e in list.take(max)) {
+        if (e is! Map) continue;
+        final a = e['a'], p = e['p'];
+        final address = a is String ? InternetAddress.tryParse(a) : null;
+        if (address == null || p is! int || p < 1 || p > 65535) continue;
+        out.add((address: address, port: p));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String encode(List<Endpoint> list) =>
+      jsonEncode([for (final e in list.take(max)) {'a': e.address.address, 'p': e.port}]);
+
+  /// [list] with [e] in front, without duplicates, at most [max] long.
+  static List<Endpoint> remember(List<Endpoint> list, Endpoint e) => [
+        e,
+        ...list.where((x) => x.address.address != e.address.address || x.port != e.port),
+      ].take(max).toList();
+}
 
 /// A device seen recently, merged across discovery methods.
 class NearbyDevice {

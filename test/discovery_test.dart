@@ -65,6 +65,73 @@ void main() {
     expect(LocalNetwork('eth0', InternetAddress('8.8.8.8')).sweepTargets(), isEmpty);
   });
 
+  test('remembered addresses keep the latest few and survive bad data', () {
+    Endpoint ep(String a, int p) => (address: InternetAddress(a), port: p);
+    var list = <Endpoint>[];
+    for (var i = 1; i <= 6; i++) {
+      list = RememberedAddresses.remember(list, ep('192.168.3.$i', 48765));
+    }
+    list = RememberedAddresses.remember(list, ep('192.168.3.4', 48765));
+    expect([for (final e in list) e.address.address], ['192.168.3.4', '192.168.3.6', '192.168.3.5', '192.168.3.3']);
+    final back = RememberedAddresses.decode(RememberedAddresses.encode([ep('192.168.1.200', 48765), ep('fe80::1', 1)]));
+    expect(back.first.address.address, '192.168.1.200');
+    expect(back.first.port, 48765);
+    expect(back.last.address.type, InternetAddressType.IPv6);
+    for (final bad in [null, '', 'nope', '{}', '[1]', '[{"a":"x","p":1}]', '[{"a":"1.2.3.4","p":0}]']) {
+      expect(RememberedAddresses.decode(bad), isEmpty, reason: '$bad');
+    }
+  });
+
+  test('networks behind other routers where paired devices were reached get swept', () {
+    final local = [LocalNetwork('eth0', InternetAddress('192.168.1.200'))];
+    final nets = rememberedNetworks([
+      InternetAddress('192.168.3.100'),
+      InternetAddress('192.168.1.50'), // on our own network already
+      InternetAddress('192.168.3.7'), // same /24 as the first
+      InternetAddress('8.8.8.8'), // not private
+      InternetAddress('fd00::1'), // IPv6: no sweep
+      InternetAddress('10.0.5.9'),
+    ], local);
+    expect([for (final n in nets) n.address.address], ['192.168.3.100', '10.0.5.9']);
+    expect(nets.first.sweepTargets(), contains(InternetAddress('192.168.3.1')));
+    expect(rememberedNetworks([for (var i = 0; i < 9; i++) InternetAddress('10.0.$i.1')], local).length, 4);
+  });
+
+  test('beacons go to remembered hosts even where broadcast cannot reach', () async {
+    final pa = await freeUdpPort(), pb = await freeUdpPort();
+    // A knows only where B was last reached; B never sends on its own.
+    final a = BeaconDiscovery(listenPort: pa, targetPort: pb, enableBroadcast: false, enableSweep: false)
+      ..rememberedHosts = [InternetAddress.loopbackIPv4];
+    final b = BeaconDiscovery(listenPort: pb, targetPort: pa, enableBroadcast: false, enableSweep: false);
+    final seenByA = <DiscoveredDevice>[], seenByB = <DiscoveredDevice>[];
+    a.devices.listen(seenByA.add);
+    b.devices.listen(seenByB.add);
+    await b.startBrowsing();
+    await b.startAdvertising(
+      const Advertisement(
+        deviceId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+        name: 'Phone',
+        kind: 'phone',
+        platform: 'android',
+        port: 2222,
+      ),
+    );
+    await a.startBrowsing();
+    await a.startAdvertising(
+      const Advertisement(
+        deviceId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+        name: 'Desktop',
+        kind: 'computer',
+        platform: 'linux',
+        port: 1111,
+      ),
+    );
+    await waitFor(() => seenByB.isNotEmpty && seenByA.isNotEmpty, what: 'discovery through a remembered host');
+    expect(seenByA.first.port, 2222);
+    await a.dispose();
+    await b.dispose();
+  });
+
   test('a beacon heard in one direction is answered, so both sides discover', () async {
     final pa = await freeUdpPort(), pb = await freeUdpPort();
     final loop = [InternetAddress.loopbackIPv4];
@@ -185,5 +252,79 @@ void main() {
       timeout: const Duration(seconds: 12),
       what: 'reconnect after B restarts',
     );
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // With beacons: unicast to the remembered host finds the device. Without
+  // any discovery (UDP blocked between the routers): dialing the remembered
+  // address does.
+  for (final udp in [true, false]) {
+    test('paired devices on networks discovery can’t cross reconnect by themselves where they were last reached'
+        '${udp ? '' : ' (TCP only)'}', () async {
+      final pa = await freeUdpPort(), pb = await freeUdpPort();
+      // No broadcast, no sweep, nothing in common: like a desktop on one
+      // router's LAN and a phone on another router's Wi-Fi.
+      final a = await TestNode.create(
+        'Desktop',
+        discoveries: [
+          if (udp) BeaconDiscovery(listenPort: pa, targetPort: pb, enableBroadcast: false, enableSweep: false),
+        ],
+      );
+      final b = await TestNode.create(
+        'Phone',
+        discoveries: [
+          if (udp) BeaconDiscovery(listenPort: pb, targetPort: pa, enableBroadcast: false, enableSweep: false),
+        ],
+      );
+      addTearDown(a.dispose);
+      addTearDown(b.dispose);
+
+      await Future<void>.delayed(beaconInterval + const Duration(milliseconds: 500));
+      expect(a.node.peersNow, isEmpty, reason: 'nothing to find without an address');
+
+      // Typed once, paired once. Both remember where the other was reached.
+      await connectAndPair(a, b);
+      Future<List<Endpoint>> remembered(TestNode n, String id) async =>
+          RememberedAddresses.decode((await n.db.device(id))?.addresses);
+      await waitFor(
+        () async => (await remembered(a, b.id)).isNotEmpty && (await remembered(b, a.id)).isNotEmpty,
+        what: 'addresses remembered',
+      );
+      expect((await remembered(a, b.id)).first.port, b.node.port);
+      expect((await remembered(b, a.id)).first.port, a.node.port, reason: 'the listening port from A’s hello');
+
+      // The phone's app restarts on another port, its memory empty. Before,
+      // neither side ever dialed again: discovery could not see across.
+      await b.restart();
+      await waitFor(
+        () => a.node.sessionFor(b.id)?.trusted == true && b.node.sessionFor(a.id)?.trusted == true,
+        timeout: const Duration(seconds: 20),
+        what: 'reconnect from the remembered address',
+      );
+      await waitFor(() async => (await remembered(a, b.id)).first.port == b.node.port, what: 'the new port remembered');
+
+      // Unicast beacons to the remembered address keep each one in view.
+      if (udp) await waitFor(() => b.node.nearby[a.id] != null, what: 'beacons to the remembered host');
+    }, timeout: const Timeout(Duration(seconds: 90)));
+  }
+
+  test('Connect dials a paired device at once; forgetting it erases its addresses', () async {
+    final a = await TestNode.create('Desktop');
+    final b = await TestNode.create('Phone');
+    addTearDown(a.dispose);
+    addTearDown(b.dispose);
+    expect(await a.node.connectNow('ffffffffffffffffffffffff'), isFalse, reason: 'never reached');
+
+    await connectAndPair(a, b);
+    await waitFor(() => a.node.lastAddressOf(b.id) == '127.0.0.1:${b.node.port}', what: 'address remembered');
+
+    // The link drops; Connect brings it back without waiting for a retry.
+    a.node.sessionFor(b.id)!.socket.destroy();
+    await waitFor(() => a.node.sessionFor(b.id) == null, what: 'disconnect');
+    expect(await a.node.connectNow(b.id), isTrue);
+    await waitFor(() => a.node.sessionFor(b.id)?.trusted == true, what: 'trusted session');
+
+    await a.node.forget(b.id);
+    expect((await a.db.device(b.id))!.addresses, isNull);
+    await waitFor(() async => (await b.db.device(a.id))?.addresses == null, what: 'B forgets A’s address too');
   }, timeout: const Timeout(Duration(seconds: 60)));
 }
